@@ -1,0 +1,4 @@
+google-cloud-storage
+google-cloud-discoveryengine
+google-api-python-client
+google-auth
