@@ -90,16 +90,26 @@ CHAT_PAGE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chat — Personal Assistant</title>
 <style>
+  /* Seasonal palette tokens, mirroring the portfolio site's --s-* theme
+     variables. The embedding page pushes the active theme via
+     postMessage; standalone visits fall back to the same calendar
+     schedule the portfolio uses. Standard = original navy. */
+  :root {
+    --bot-dark: #002d5a; --bot-primary: #0056b3; --bot-accent: #0056b3;
+    --bot-tint: #eef1f4; --bot-bubble: #f1f3f4; --bot-border: #dadce0;
+  }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: #eef1f4; display: flex; justify-content: center; }
+         background: var(--bot-tint); display: flex; justify-content: center; }
   .phone { width: 100%; max-width: 560px; height: 100dvh; display: flex;
            flex-direction: column; background: #fff; box-shadow: 0 0 24px rgba(0,0,0,.08); }
-  header { padding: 14px 18px; background: #002d5a; color: #fff; display: flex;
+  header { padding: 14px 18px; background: var(--bot-dark); border-bottom: 3px solid var(--bot-accent); color: #fff; display: flex;
            align-items: center; gap: 12px; }
-  .avatar { width: 38px; height: 38px; border-radius: 50%; background: #fff;
-            color: #002d5a; display: flex; align-items: center; justify-content: center;
-            font-weight: 700; }
+  .avatar { width: 42px; height: 42px; border-radius: 50%; background: #fff;
+            color: var(--bot-dark); display: flex; align-items: center; justify-content: center;
+            font-weight: 700; overflow: hidden; flex: 0 0 auto;
+            border: 2px solid var(--bot-accent); }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
   header .name { font-weight: 600; }
   header .status { font-size: 12px; opacity: .85; }
   header .head-info { flex: 1 1 auto; min-width: 0; }
@@ -112,10 +122,10 @@ CHAT_PAGE = r"""<!DOCTYPE html>
               flex-direction: column; gap: 10px; }
   .bubble { max-width: 82%; padding: 10px 14px; border-radius: 18px;
             line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; }
-  .mine { align-self: flex-end; background: #0056b3; color: #fff; border-bottom-right-radius: 4px; }
-  .theirs { align-self: flex-start; background: #f1f3f4; color: #202124; border-bottom-left-radius: 4px; }
+  .mine { align-self: flex-end; background: var(--bot-primary); color: #fff; border-bottom-right-radius: 4px; }
+  .theirs { align-self: flex-start; background: var(--bot-bubble); color: #202124; border-bottom-left-radius: 4px; }
   .sources { font-size: 12px; margin-top: 8px; border-top: 1px solid #ddd; padding-top: 6px; }
-  .sources a { color: #0056b3; text-decoration: none; }
+  .sources a { color: var(--bot-primary); text-decoration: none; }
   .sources div { margin: 3px 0; }
   .sources .src-where { color: #80868b; }
   /* Rendered Markdown inside bot bubbles (answers arrive as Markdown from
@@ -128,7 +138,7 @@ CHAT_PAGE = r"""<!DOCTYPE html>
   .theirs li { margin: 3px 0; }
   .theirs li > ul, .theirs li > ol { margin: 3px 0; }
   .theirs hr { border: 0; border-top: 1px solid #dadce0; margin: 10px 0; }
-  .theirs a { color: #0056b3; }
+  .theirs a { color: var(--bot-primary); }
   .theirs code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em;
                  background: #e8eaed; padding: 1px 4px; border-radius: 4px; }
   .theirs pre { background: #e8eaed; padding: 8px; border-radius: 8px; overflow-x: auto; }
@@ -142,7 +152,7 @@ CHAT_PAGE = r"""<!DOCTYPE html>
   form { padding: 12px; border-top: 1px solid #e0e0e0; }
   .composer-box { border: 1px solid #dadce0; border-radius: 24px; padding: 10px 12px;
                   display: flex; flex-direction: column; gap: 8px; background: #fff; }
-  .composer-box:focus-within { border-color: #0056b3; }
+  .composer-box:focus-within { border-color: var(--bot-primary); box-shadow: 0 0 0 2px var(--bot-tint); }
   textarea#input { width: 100%; padding: 4px 6px; border: 0; font-size: 15px; outline: none;
                    font-family: inherit; line-height: 1.45; resize: none;
                    max-height: 150px; overflow-y: auto; box-sizing: border-box; }
@@ -156,7 +166,7 @@ CHAT_PAGE = r"""<!DOCTYPE html>
   select#mode:hover { background-color: #e8eaed; }
   #mode-hint { font-size: 12px; color: #80868b; white-space: nowrap; overflow: hidden;
                text-overflow: ellipsis; }
-  button { padding: 9px 18px; border: 0; border-radius: 999px; background: #0056b3;
+  button { padding: 9px 18px; border: 0; border-radius: 999px; background: var(--bot-primary);
            color: #fff; font-size: 14.5px; cursor: pointer; }
   button:disabled { opacity: .5; }
   /* Wide / landscape viewports (desktop, incl. the portfolio site's
@@ -173,8 +183,8 @@ CHAT_PAGE = r"""<!DOCTYPE html>
 <body>
 <div class="phone">
   <header>
-    <div class="avatar">A</div>
-    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">online — replies instantly</div></div>
+    <div class="avatar"><img id="bot-avatar" src="https://andrewtvanekportfolio.online/images/bot-avatar-standard.png" alt="Class and Service Desk Bot" onerror="this.remove()"></div>
+    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">VanEk-1.5B · online — replies instantly</div></div>
     <button id="new-thread" type="button" title="Start a new thread — clears the conversation context">+ New thread</button>
   </header>
   <div id="messages">
@@ -206,6 +216,52 @@ const input = document.getElementById('input');
 const sendBtn = document.getElementById('send');
 const modeSel = document.getElementById('mode');
 const modeHint = document.getElementById('mode-hint');
+
+// Seasonal theming (Dec 22, 2026): palettes mirror the portfolio site's
+// seasonal theme tokens so this panel matches the page embedding it.
+// The portfolio pushes {type: "portfolio-theme", theme: <name>} whenever
+// its theme changes; the avatar headshot swaps to the matching themed
+// robot avatar variant hosted on the portfolio.
+const BOT_THEMES = {
+  standard:     { dark: '#002d5a', primary: '#0056b3', accent: '#0056b3', tint: '#eef1f4', bubble: '#f1f3f4' },
+  christmas:    { dark: '#064e3b', primary: '#15803d', accent: '#ef4444', tint: '#f0fdf4', bubble: '#dcfce7' },
+  thanksgiving: { dark: '#3d1a04', primary: '#b45309', accent: '#d97706', tint: '#fffbeb', bubble: '#fef3c7' },
+  valentines:   { dark: '#4c0519', primary: '#e11d48', accent: '#f43f5e', tint: '#fff1f2', bubble: '#ffe4e6' },
+  halloween:    { dark: '#21132f', primary: '#c2410c', accent: '#f97316', tint: '#fff7ed', bubble: '#ffedd5' },
+  stpatricks:   { dark: '#064e3b', primary: '#047857', accent: '#d4af37', tint: '#ecfdf5', bubble: '#d1fae5' },
+  patriotic:    { dark: '#172554', primary: '#1d4ed8', accent: '#dc2626', tint: '#eff6ff', bubble: '#dbeafe' },
+  winter:       { dark: '#172a43', primary: '#2563eb', accent: '#94a3b8', tint: '#f0f9ff', bubble: '#e0f2fe' }
+};
+function applyBotTheme(name) {
+  const theme = BOT_THEMES[name] || BOT_THEMES.standard;
+  const root = document.documentElement.style;
+  root.setProperty('--bot-dark', theme.dark);
+  root.setProperty('--bot-primary', theme.primary);
+  root.setProperty('--bot-accent', theme.accent);
+  root.setProperty('--bot-tint', theme.tint);
+  root.setProperty('--bot-bubble', theme.bubble);
+  const avatar = document.getElementById('bot-avatar');
+  if (avatar) {
+    const suffix = BOT_THEMES[name] ? name : 'standard';
+    avatar.src = 'https://andrewtvanekportfolio.online/images/bot-avatar-' + suffix + '.png';
+  }
+}
+function calendarBotTheme() {
+  const now = new Date(), month = now.getMonth(), day = now.getDate();
+  if (month === 10 && day >= 18) return 'thanksgiving';
+  if (month === 11 || (month === 0 && day <= 6)) return 'christmas';
+  if (month === 0 || (month === 1 && day <= 6)) return 'winter';
+  if (month === 1 && day >= 7 && day <= 15) return 'valentines';
+  if (month === 9) return 'halloween';
+  if (month === 2 && day >= 10 && day <= 17) return 'stpatricks';
+  if (month === 6 && day <= 7) return 'patriotic';
+  return 'standard';
+}
+applyBotTheme(new URLSearchParams(location.search).get('theme') || calendarBotTheme());
+window.addEventListener('message', (event) => {
+  if (event.origin !== 'https://andrewtvanekportfolio.online') return;
+  if (event.data && event.data.type === 'portfolio-theme') applyBotTheme(event.data.theme);
+});
 
 const MODE_META = {
   'everything':   { placeholder: 'Ask anything…',                 hint: 'all sources' },
@@ -403,7 +459,7 @@ form.addEventListener('submit', async (e) => {
   sendBtn.disabled = true;
   const typing = addBubble('', false);
   typing.classList.add('typing');
-  typing.innerHTML = '<span></span><span></span><span></span>';
+  typing.innerHTML = 'VanEk-1.5B is thinking <span></span><span></span><span></span>';
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
