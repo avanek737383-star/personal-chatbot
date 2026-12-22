@@ -188,7 +188,7 @@ CHAT_PAGE = r"""<!DOCTYPE html>
 <div class="phone">
   <header>
     <div class="avatar"><img id="bot-avatar" src="https://andrewtvanekportfolio.online/images/bot-avatar-standard.png" alt="Class and Service Desk Bot" onerror="this.remove()"></div>
-    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">VanEk-1.5B · online — replies instantly</div></div>
+    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">Vertex AI Search · online — replies instantly</div></div>
     <button id="new-thread" type="button" title="Start a new thread — clears the conversation context">+ New thread</button>
   </header>
   <div id="messages">
@@ -481,7 +481,7 @@ form.addEventListener('submit', async (e) => {
   sendBtn.disabled = true;
   const typing = addBubble('', false);
   typing.classList.add('typing');
-  typing.innerHTML = 'VanEk-1.5B is thinking <span></span><span></span><span></span>';
+  typing.innerHTML = 'Searching your knowledge base <span></span><span></span><span></span>';
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
