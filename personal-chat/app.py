@@ -188,7 +188,7 @@ CHAT_PAGE = r"""<!DOCTYPE html>
 <div class="phone">
   <header>
     <div class="avatar"><img id="bot-avatar" src="https://andrewtvanekportfolio.online/images/bot-avatar-standard.png" alt="Class and Service Desk Bot" onerror="this.remove()"></div>
-    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">Vertex AI Search · online — replies instantly</div></div>
+    <div class="head-info"><div class="name">Personal Assistant</div><div class="status">VanEk-1.5B · online — replies instantly</div></div>
     <button id="new-thread" type="button" title="Start a new thread — clears the conversation context">+ New thread</button>
   </header>
   <div id="messages">
@@ -481,7 +481,7 @@ form.addEventListener('submit', async (e) => {
   sendBtn.disabled = true;
   const typing = addBubble('', false);
   typing.classList.add('typing');
-  typing.innerHTML = 'Searching your knowledge base <span></span><span></span><span></span>';
+  typing.innerHTML = 'VanEk-1.5B is thinking <span></span><span></span><span></span>';
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
@@ -1178,6 +1178,31 @@ def _best_guess_text(message: str) -> str:
     import json as _json
     import urllib.request
 
+    # Primary: Andrew's local model via the NUC gateway's token-guarded
+    # guess route (Dec 22: Gemini API prepaid credits depleted, Vertex
+    # publisher models 404 on this project — local Llama it is).
+    gateway_token = os.environ.get("GUESS_GATEWAY_TOKEN", "")
+    if gateway_token:
+        try:
+            req = urllib.request.Request(
+                os.environ.get(
+                    "GUESS_GATEWAY_URL",
+                    "https://nucwol3-ssd.taile72a68.ts.net/website-chat/guess"),
+                data=_json.dumps(
+                    {"question": (message or "")[:1000]}).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json",
+                         "x-guess-token": gateway_token})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                text = _json.loads(resp.read()).get("guess", "").strip()
+            text = re.sub(r"https?://\S+", "", text)
+            text = re.sub(r"\[\d+\]", "", text).strip()
+            if text:
+                return text
+        except Exception as exc:
+            app.logger.error("GUESS_MODE gateway failed (%s code=%s)",
+                             type(exc).__name__, getattr(exc, "code", "-"))
+
     import google.auth
     import google.auth.transport.requests
 
@@ -1214,11 +1239,16 @@ def _best_guess_text(message: str) -> str:
     data = None
     last_exc = None
     for url in urls:
+        headers = {"Authorization": f"Bearer {creds.token}",
+                   "Content-Type": "application/json",
+                   "x-goog-user-project": GCP_PROJECT}
+        # Gemini API wants an API key (OAuth alone 403s on scope);
+        # restricted key lives in Secret Manager, mounted as env.
+        api_key = os.environ.get("GUESS_API_KEY", "")
+        if api_key and "generativelanguage" in url:
+            headers["x-goog-api-key"] = api_key
         req = urllib.request.Request(
-            url, data=body, method="POST",
-            headers={"Authorization": f"Bearer {creds.token}",
-                     "Content-Type": "application/json",
-                     "x-goog-user-project": GCP_PROJECT})
+            url, data=body, method="POST", headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = _json.loads(resp.read())
@@ -1623,9 +1653,15 @@ def search_agent_builder(message: str, mode: str = DEFAULT_MODE,
             fast["context_used"] = True
             return fast
 
-    if (not results
-            and answer.startswith("I couldn't find anything")
+    if (((not results
+            and answer.startswith("I couldn't find anything"))
+            or re.search(r"no mention of|does not mention|"
+                         r"no information (available|about)|"
+                         r"not enough information",
+                         answer or "", re.IGNORECASE))
             and not _DRAFT_REQUEST.search(intent_text or "")):
+        # Second trigger: weak results whose summary itself admits no
+        # mention of the thing asked (observed live Dec 22 paraphrase).
         # Admit-and-guess (Dec 22): retrieval found nothing and every
         # sourced safety net above already had its chance. Draft
         # requests are excluded — a guessed draft template would be
