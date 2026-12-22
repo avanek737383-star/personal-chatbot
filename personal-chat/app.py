@@ -128,6 +128,10 @@ CHAT_PAGE = r"""<!DOCTYPE html>
   .sources a { color: var(--bot-primary); text-decoration: none; }
   .sources div { margin: 3px 0; }
   .sources .src-where { color: #80868b; }
+  .guess-badge { display: inline-block; font-size: 11px; font-weight: 700;
+                 letter-spacing: .04em; text-transform: uppercase;
+                 background: #fef7e0; color: #7a5c00; border: 1px solid #f0d48a;
+                 border-radius: 999px; padding: 2px 8px; margin-bottom: 6px; }
   /* Rendered Markdown inside bot bubbles (answers arrive as Markdown from
      the search summaries / KB documents — see renderMarkdown below). */
   .theirs h1, .theirs h2, .theirs h3, .theirs h4 { margin: 10px 0 4px; line-height: 1.3; }
@@ -381,6 +385,16 @@ function stripMd(text) {
     .trim();
 }
 
+function addGuessBadge(bubble) {
+  // Admit-and-guess answers are visually distinct from sourced ones:
+  // an amber badge above the text, and never a Sources footer.
+  const badge = document.createElement('div');
+  badge.className = 'guess-badge';
+  badge.textContent = 'Best guess — not in the knowledge base';
+  bubble.insertBefore(badge, bubble.firstChild);
+  messages.scrollTop = messages.scrollHeight;
+}
+
 function addSources(bubble, results) {
   if (!results || !results.length) return;
   const box = document.createElement('div');
@@ -421,6 +435,7 @@ function restoreThread() {
       addBubble(t.text, true);
     } else {
       const b = addBubble(t.text, false);
+      if (t.guess) addGuessBadge(b);
       addSources(b, t.results || []);
     }
   });
@@ -473,8 +488,9 @@ form.addEventListener('submit', async (e) => {
     } else {
       const answerText = data.answer || '(no answer)';
       const b = addBubble(answerText, false);
+      if (data.guess) addGuessBadge(b);
       addSources(b, data.results);
-      thread.turns.push({ role: 'assistant', text: answerText, mode: reqMode, results: slimResults(data.results) });
+      thread.turns.push({ role: 'assistant', text: answerText, mode: reqMode, results: slimResults(data.results), guess: !!data.guess });
       thread.turns = thread.turns.slice(-30);
       saveThread();
     }
@@ -1114,6 +1130,131 @@ _HEDGE = re.compile(
     r"information", re.IGNORECASE)
 
 
+# --- Admit-and-guess (Andrew, Dec 22, 2026) -------------------------------
+# When retrieval finds nothing, a bare "I couldn't find anything" is
+# honest but useless, and a confident unsourced answer is worse. So the
+# bot admits the miss plainly AND offers a clearly-labeled best guess:
+# never cited, never dressed as KB content, results stay empty, and the
+# UI shows a "Best guess" badge (guess=True). Sensitive/destructive/
+# account-specific topics get the admission plus a safe next step only —
+# no guess. Guess generation is Vertex AI Gemini via REST with ADC; any
+# failure falls back to the plain admission, never an error page.
+GUESS_MODEL = os.environ.get("GUESS_MODEL", "gemini-2.5-flash")
+GUESS_LOCATION = os.environ.get("GUESS_LOCATION", "us-central1")
+
+_GUESS_SENSITIVE = re.compile(
+    r"\b(password|passcode|pin code|reset (my|his|her|their|the)|"
+    r"bypass|unlock (my|his|her|their|the) account|credentials?|"
+    r"social security|ssn|delete|wipe|erase|format (the|my)|"
+    r"change (my|the) grade|grade change|someone else'?s account|"
+    r"another (user|student|person)'?s|disable (mfa|two.factor|2fa)|"
+    r"turn off (mfa|two.factor|2fa)|security question|"
+    r"bank account|credit card|payment (info|information|details))\b",
+    re.IGNORECASE,
+)
+
+_GUESS_PREFIX = (
+    "That's not in the knowledge base, so this is my best guess — "
+    "not a sourced answer:\n\n"
+)
+_GUESS_SENSITIVE_ANSWER = (
+    "I couldn't find anything about that in your knowledge base, and "
+    "that's not something I should guess at. The safe next step is to "
+    "contact the IT Service Desk (616-331-2101, it@gvsu.edu) so a "
+    "person can verify identity and handle it through the proper process."
+)
+
+
+def _best_guess_text(message: str) -> str:
+    """One short, hedged, citation-free guess from general knowledge.
+    Returns "" on any failure so callers fall back to plain admission."""
+    import json as _json
+    import urllib.request
+
+    import google.auth
+    import google.auth.transport.requests
+
+    creds, _ = google.auth.default(scopes=[
+        "https://www.googleapis.com/auth/cloud-platform",
+        "https://www.googleapis.com/auth/generative-language",
+    ])
+    creds.refresh(google.auth.transport.requests.Request())
+    prompt = (
+        "You are helping at a university IT service desk. The knowledge "
+        "base had no answer to the question below. Give your best guess "
+        "from general IT knowledge in 2-4 complete sentences: say what "
+        "it most likely means, distinguish it from the alternative the "
+        "asker suggested if they suggested one, and end with what to "
+        "check first. Hedge honestly (\"usually\", \"most likely\"). "
+        "Never cite sources, never invent university policy, phone "
+        "numbers, URLs, or procedures, and never claim this came from "
+        "a knowledge base.\n\nQuestion: " + (message or "")[:1000]
+    )
+    # Generative Language API first (this project has no Vertex publisher
+    # model access — verified Dec 22, 404 in global/us-central1), Vertex
+    # AI as fallback if that ever changes.
+    urls = [
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GUESS_MODEL}:generateContent",
+        f"https://{GUESS_LOCATION}-aiplatform.googleapis.com/v1/projects/"
+        f"{GCP_PROJECT}/locations/{GUESS_LOCATION}/publishers/google/"
+        f"models/{GUESS_MODEL}:generateContent",
+    ]
+    body = _json.dumps({
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 400},
+    }).encode()
+    data = None
+    last_exc = None
+    for url in urls:
+        req = urllib.request.Request(
+            url, data=body, method="POST",
+            headers={"Authorization": f"Bearer {creds.token}",
+                     "Content-Type": "application/json",
+                     "x-goog-user-project": GCP_PROJECT})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = _json.loads(resp.read())
+            break
+        except Exception as exc:
+            last_exc = exc
+    if data is None:
+        raise last_exc
+    parts = (data.get("candidates", [{}])[0].get("content", {})
+             .get("parts", []))
+    text = "".join(p.get("text", "") for p in parts).strip()
+    # Belt and braces: a guess must never carry citations or links.
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"\[\d+\]", "", text).strip()
+    return text
+
+
+def _admit_and_guess(message: str, mode: str, context_used: bool):
+    """No-result answer: admit the miss, then a labeled guess (or a
+    safe-next-step refusal for sensitive topics). results stay empty so
+    no Sources footer can ever attach to a guess."""
+    if _GUESS_SENSITIVE.search(message or ""):
+        app.logger.info("GUESS_MODE sensitive-refusal mode=%s", mode)
+        return {"answer": _GUESS_SENSITIVE_ANSWER, "results": [],
+                "context_used": context_used, "guess": False,
+                "guess_refused": True}
+    try:
+        guess = _best_guess_text(message)
+    except Exception as exc:  # guess is a bonus, never a failure mode
+        app.logger.error("GUESS_MODE generation failed (%s code=%s)",
+                         type(exc).__name__, getattr(exc, "code", "-"))
+        guess = ""
+    if not guess:
+        return {"answer": "I couldn't find anything about that in your "
+                          "knowledge base.",
+                "results": [], "context_used": context_used,
+                "guess": False}
+    app.logger.info("GUESS_MODE labeled-guess mode=%s chars=%d",
+                    mode, len(guess))
+    return {"answer": _GUESS_PREFIX + guess, "results": [],
+            "context_used": context_used, "guess": True}
+
+
 # --- v6 (Oct 25 night): syllabus-by-code for course attribute questions --
 # Attribute questions about ONE course (who teaches it, when's the
 # midterm, what textbook) answered through general search pick the
@@ -1474,6 +1615,15 @@ def search_agent_builder(message: str, mode: str = DEFAULT_MODE,
         if fast is not None:
             fast["context_used"] = True
             return fast
+
+    if (not results
+            and answer.startswith("I couldn't find anything")
+            and not _DRAFT_REQUEST.search(intent_text or "")):
+        # Admit-and-guess (Dec 22): retrieval found nothing and every
+        # sourced safety net above already had its chance. Draft
+        # requests are excluded — a guessed draft template would be
+        # paste-ready misinformation with Andrew's name near it.
+        return _admit_and_guess(message, mode, context_used)
 
     return {"answer": answer,
             "results": results, "context_used": context_used}
