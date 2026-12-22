@@ -266,6 +266,13 @@ window.addEventListener('message', (event) => {
   if (event.origin !== 'https://andrewtvanekportfolio.online') return;
   if (event.data && event.data.type === 'portfolio-theme') applyBotTheme(event.data.theme);
 });
+// Ask the embedding page for its active theme (covers the race where
+// the parent pushed before this listener existed, and the case where
+// the visitor turned the seasonal theme off on the portfolio).
+if (window.parent !== window) {
+  window.parent.postMessage({ type: 'portfolio-theme-request' },
+    'https://andrewtvanekportfolio.online');
+}
 
 const MODE_META = {
   'everything':   { placeholder: 'Ask anything…',                 hint: 'all sources' },
